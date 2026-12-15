@@ -1,0 +1,347 @@
+openapi: 3.0.3
+info:
+  title: Private Log API
+  version: 1.0.0
+  description: |
+    API pencatatan dan pencarian log request/response berbasis PHP & MySQL.
+    Setiap data log terisolasi berdasarkan akun pemilik token (`mifpro-token`).
+servers:
+  - url: http://localhost:8000
+    description: PHP Built-in Server (Lokal)
+  - url: http://localhost/private_logApi
+    description: Apache / XAMPP / Laragon (Lokal)
+
+tags:
+  - name: Logs
+    description: Endpoint pencatatan dan pembacaan log API (wajib header token)
+  - name: Auth
+    description: Autentikasi dashboard via Google Sign-In
+
+components:
+  securitySchemes:
+    MifproTokenAuth:
+      type: apiKey
+      in: header
+      name: mifpro-token
+      description: Token API unik milik akun (lihat di header dashboard setelah login Google)
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - message
+      properties:
+        status:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Token mifpro-token tidak valid
+
+    LogSuccessResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: boolean
+          example: true
+
+    LogItem:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "1"
+        api_url:
+          type: string
+          example: https://api.domain.com/v1/orders
+        request_body:
+          type: string
+          nullable: true
+          example: '{"order_id": 12345, "amount": 50000}'
+        response_body:
+          type: string
+          nullable: true
+          example: '{"status": "success", "code": 200}'
+        created_at:
+          type: string
+          example: "2026-10-13 10:15:30"
+
+    PaginatedLogsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/LogItem"
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 1
+        total_page:
+          type: integer
+          example: 1
+
+paths:
+  /log.php:
+    post:
+      tags:
+        - Logs
+      summary: Simpan log API baru
+      description: Menyimpan catatan request dan response API yang terikat ke akun pemilik token.
+      security:
+        - MifproTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - api_url
+              properties:
+                api_url:
+                  type: string
+                  description: Endpoint atau URL API yang dipanggil
+                  example: https://api.domain.com/v1/orders
+                request:
+                  type: string
+                  description: Payload request yang dikirim (string atau JSON string)
+                  example: '{"order_id": 12345, "amount": 50000}'
+                response:
+                  type: string
+                  description: Payload response yang diterima (string atau JSON string)
+                  example: '{"status": "success", "code": 200}'
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - api_url
+              properties:
+                api_url:
+                  type: string
+                request:
+                  type: string
+                response:
+                  type: string
+      responses:
+        "200":
+          description: Log berhasil disimpan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogSuccessResponse"
+        "400":
+          description: Parameter api_url kosong
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: false
+                message: Parameter api_url wajib diisi
+        "401":
+          description: Header token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Gagal koneksi database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /get_logs.php:
+    get:
+      tags:
+        - Logs
+      summary: Ambil daftar log berfilter
+      description: Mengambil daftar log milik akun dengan pagination, filter tanggal (Asia/Jakarta), filter URL, dan pencarian wildcard LIKE.
+      security:
+        - MifproTokenAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Nomor halaman
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 10
+          description: Jumlah data per halaman
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date
+            example: "2026-10-01"
+          description: Tanggal mulai (YYYY-MM-DD, Asia/Jakarta). Jika end_date kosong, memfilter seharian penuh pada start_date.
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date
+            example: "2026-10-13"
+          description: Tanggal selesai (YYYY-MM-DD, Asia/Jakarta)
+        - name: api
+          in: query
+          schema:
+            type: string
+            example: order
+          description: Filter URL API (otomatis dibungkus LIKE %api%)
+        - name: request
+          in: query
+          schema:
+            type: string
+            example: "%12345%"
+          description: Filter request_body dengan pola SQL LIKE manual (mendukung wildcard %)
+        - name: response
+          in: query
+          schema:
+            type: string
+            example: "%success%"
+          description: Filter response_body dengan pola SQL LIKE manual (mendukung wildcard %)
+        - name: search
+          in: query
+          schema:
+            type: string
+            example: order
+          description: Pencarian umum pada request_body atau response_body (kompatibilitas lama)
+      responses:
+        "200":
+          description: Daftar log berhasil diambil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedLogsResponse"
+        "401":
+          description: Header token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Gagal koneksi database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /get_api_list.php:
+    get:
+      tags:
+        - Logs
+      summary: Autocomplete daftar API URL
+      description: Mengembalikan maksimal 10 API URL unik (lowercase, trimmed) milik akun yang cocok dengan kata kunci.
+      security:
+        - MifproTokenAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            example: order
+          description: Kata kunci pencarian URL API (case-insensitive)
+      responses:
+        "200":
+          description: Daftar API URL
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                example:
+                  - https://api.domain.com/v1/orders
+                  - https://api.domain.com/v1/orders/detail
+        "401":
+          description: Header token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Gagal koneksi database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth_google.php:
+    post:
+      tags:
+        - Auth
+      summary: Login dashboard dengan Google ID Token
+      description: Memverifikasi JWT credential dari Google Identity Services, membuat atau memperbarui akun di tabel accounts, lalu menyimpan session PHP.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - credential
+              properties:
+                credential:
+                  type: string
+                  description: ID token JWT dari Google Identity Services
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - credential
+              properties:
+                credential:
+                  type: string
+      responses:
+        "200":
+          description: Login berhasil dan session dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: boolean
+                    example: true
+                  redirect:
+                    type: string
+                    example: index.php
+        "400":
+          description: Credential atau data akun Google tidak lengkap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Token Google tidak valid, Client ID tidak cocok, atau email belum terverifikasi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "405":
+          description: HTTP method selain POST
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Gagal membuat akun atau koneksi database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"

@@ -276,7 +276,10 @@ function h($v)
 <body>
     <div class="topbar">
         <h1>📖 Dokumentasi API Logs</h1>
-        <a href="index.php">← Kembali ke Dashboard</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="apidocs.php" style="background:#27ae60;">📘 Swagger / OpenAPI</a>
+            <a href="index.php">← Kembali ke Dashboard</a>
+        </div>
     </div>
 
     <div class="layout">
