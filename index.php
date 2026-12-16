@@ -427,7 +427,7 @@ $apiToken = $_SESSION['api_token'] ?? '';
       ">
         <button onclick="copyModal()"
           style="padding: 5px 10px; background:#3498db; color:white; border:none; border-radius:4px; cursor:pointer;">Copy</button>
-        <span>JSON Viewer</span>
+        <span id="modalTitle">Data Viewer</span>
         <button onclick="closeModal()"
           style="padding: 5px 10px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Close</button>
       </div>
@@ -678,25 +678,42 @@ $apiToken = $_SESSION['api_token'] ?? '';
       data.forEach(log => {
         const tr = document.createElement("tr");
 
-        tr.innerHTML = `
-      <td>${log.created_at}</td>
-      <td style="word-break: break-all; font-weight: 500;">${log.api_url}</td>
-      <td>
-        <div class="json-box" onclick="openModal('${encodeURIComponent(log.request_body)}')">
-          ${(log.request_body || '').substring(0, 60)}...
-        </div>
-        <button onclick="copyText('${encodeURIComponent(log.request_body)}')" style="margin-top: 4px; padding: 3px 8px; font-size: 11px; background: #34495e; color: white; border: none; border-radius: 4px; cursor: pointer;">Copy</button>
-      </td>
-      <td>
-        <div class="json-box" onclick="openModal('${encodeURIComponent(log.response_body)}')">
-          ${(log.response_body || '').substring(0, 60)}...
-        </div>
-        <button onclick="copyText('${encodeURIComponent(log.response_body)}')" style="margin-top: 4px; padding: 3px 8px; font-size: 11px; background: #34495e; color: white; border: none; border-radius: 4px; cursor: pointer;">Copy</button>
-      </td>
-    `;
+        const tdDate = document.createElement("td");
+        tdDate.textContent = log.created_at ?? "";
+
+        const tdApi = document.createElement("td");
+        tdApi.style.wordBreak = "break-all";
+        tdApi.style.fontWeight = "500";
+        tdApi.textContent = log.api_url ?? "";
+
+        tr.appendChild(tdDate);
+        tr.appendChild(tdApi);
+        tr.appendChild(createPayloadCell(log.request_body, "Request Body"));
+        tr.appendChild(createPayloadCell(log.response_body, "Response Body"));
 
         tbody.appendChild(tr);
       });
+    }
+
+    function createPayloadCell(rawValue, label) {
+      const value = rawValue == null ? "" : String(rawValue);
+      const td = document.createElement("td");
+
+      const box = document.createElement("div");
+      box.className = "json-box";
+      box.title = "Klik untuk melihat detail " + label;
+      box.textContent = value.length > 60 ? value.substring(0, 60) + "..." : (value || "(kosong)");
+      box.addEventListener("click", () => openModal(value, label));
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Copy";
+      btn.style.cssText = "margin-top: 4px; padding: 3px 8px; font-size: 11px; background: #34495e; color: white; border: none; border-radius: 4px; cursor: pointer;";
+      btn.addEventListener("click", () => copyText(value));
+
+      td.appendChild(box);
+      td.appendChild(btn);
+      return td;
     }
 
     // ================= FILTER & SEARCH =================
@@ -880,24 +897,36 @@ $apiToken = $_SESSION['api_token'] ?? '';
 
     // ================= MODAL & COPY =================
     function copyText(text) {
-      const decoded = decodeURIComponent(text);
+      const value = text == null ? "" : String(text);
 
-      navigator.clipboard.writeText(decoded)
+      navigator.clipboard.writeText(value)
         .then(() => alert("Berhasil disalin ke clipboard!"))
         .catch(err => console.error(err));
     }
 
-    function openModal(text) {
-      const decoded = decodeURIComponent(text);
+    function openModal(text, label = "Data") {
+      const raw = text == null ? "" : String(text);
+      const trimmed = raw.trim();
 
-      let formatted;
-      try {
-        formatted = JSON.stringify(JSON.parse(decoded), null, 2);
-      } catch (e) {
-        formatted = decoded;
+      let formatted = raw;
+      let formatBadge = "Text / Non-JSON";
+
+      if (trimmed === "") {
+        formatted = "";
+        formatBadge = "Kosong";
+      } else {
+        try {
+          const parsed = JSON.parse(trimmed);
+          formatted = JSON.stringify(parsed, null, 2);
+          formatBadge = "JSON";
+        } catch (e) {
+          formatted = raw;
+          formatBadge = "Text / Non-JSON";
+        }
       }
 
-      document.getElementById("modalContent").innerText = formatted;
+      document.getElementById("modalTitle").textContent = `${label} (${formatBadge})`;
+      document.getElementById("modalContent").textContent = formatted;
       document.getElementById("modal").style.display = "flex";
     }
 
@@ -906,11 +935,24 @@ $apiToken = $_SESSION['api_token'] ?? '';
     }
 
     function copyModal() {
-      const text = document.getElementById("modalContent").innerText;
+      const text = document.getElementById("modalContent").textContent;
 
       navigator.clipboard.writeText(text)
-        .then(() => alert("Berhasil menyalin JSON modal!"));
+        .then(() => alert("Berhasil menyalin isi modal!"))
+        .catch(err => console.error(err));
     }
+
+    document.getElementById("modal").addEventListener("click", function (e) {
+      if (e.target === this) {
+        closeModal();
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && document.getElementById("modal").style.display === "flex") {
+        closeModal();
+      }
+    });
 
     // ================= INIT =================
     loadData();
